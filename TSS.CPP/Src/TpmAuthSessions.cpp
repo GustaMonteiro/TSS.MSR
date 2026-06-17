@@ -12,7 +12,7 @@ _TPMCPP_BEGIN
 
 using namespace std;
 
-AUTH_SESSION Tpm2::StartAuthSession(TPM_SE sessionType, 
+AUTH_SESSION Tpm2::StartAuthSession(TPM_SE sessionType,
                                     TPM_ALG_ID authHash)
 {
     // Defaults
@@ -30,7 +30,7 @@ AUTH_SESSION Tpm2::StartAuthSession(TPM_SE sessionType,
 }
 
 AUTH_SESSION Tpm2::StartAuthSession(TPM_SE sessionType, TPM_ALG_ID authHash,
-                                    TPMA_SESSION attr, const TPMT_SYM_DEF& symDef)
+                                    TPMA_SESSION attr, const TPMT_SYM_DEF &symDef)
 {
     // Defaults
     ByteVec nonceCaller(Helpers::RandomBytes(Crypto::HashLength(authHash)));
@@ -40,31 +40,31 @@ AUTH_SESSION Tpm2::StartAuthSession(TPM_SE sessionType, TPM_ALG_ID authHash,
     auto resp = StartAuthSession(tpmKey, bindHandle, nonceCaller, ByteVec(),
                                  sessionType, symDef, authHash);
     return AUTH_SESSION(resp.handle, sessionType, authHash, nonceCaller, resp.nonceTPM,
-                        attr,  symDef,  ByteVec{}, bindHandle);
+                        attr, symDef, ByteVec{}, bindHandle);
 }
 
 AUTH_SESSION Tpm2::StartAuthSession(TPM_HANDLE saltKey, TPM_HANDLE bindHandle,
                                     TPM_SE sessionType, TPM_ALG_ID authHash,
-                                    TPMA_SESSION attr, const TPMT_SYM_DEF& symDef,
-                                    const ByteVec& salt, const ByteVec& encryptedSalt)
+                                    TPMA_SESSION attr, const TPMT_SYM_DEF &symDef,
+                                    const ByteVec &salt, const ByteVec &encryptedSalt)
 {
     ByteVec nonceCaller(Helpers::RandomBytes(Crypto::HashLength(authHash)));
-    
+
     _SetRhAuthValue(bindHandle);
 
-    auto resp = StartAuthSession(saltKey, bindHandle,  nonceCaller, encryptedSalt,
+    auto resp = StartAuthSession(saltKey, bindHandle, nonceCaller, encryptedSalt,
                                  sessionType, symDef, authHash);
 
     return AUTH_SESSION(resp.handle, sessionType, authHash, nonceCaller, resp.nonceTPM,
                         attr, symDef, salt, bindHandle);
 }
 
-AUTH_SESSION::AUTH_SESSION(const TPM_HANDLE& sessHandle, TPM_SE type, TPM_ALG_ID hashAlg,
-                           const ByteVec& nonceCaller, const ByteVec& nonceTpm,
-                           TPMA_SESSION attributes, const TPMT_SYM_DEF& symDef,
-                           const ByteVec& salt, const TPM_HANDLE& boundObject)
-  : handle(sessHandle), SessionType(type), NonceTpm(nonceTpm), NonceCaller(nonceCaller), 
-    HashAlg(hashAlg), SessionAttributes(attributes), Symmetric(symDef), Salt(salt), BindObject(boundObject)
+AUTH_SESSION::AUTH_SESSION(const TPM_HANDLE &sessHandle, TPM_SE type, TPM_ALG_ID hashAlg,
+                           const ByteVec &nonceCaller, const ByteVec &nonceTpm,
+                           TPMA_SESSION attributes, const TPMT_SYM_DEF &symDef,
+                           const ByteVec &salt, const TPM_HANDLE &boundObject)
+    : handle(sessHandle), SessionType(type), NonceTpm(nonceTpm), NonceCaller(nonceCaller),
+      HashAlg(hashAlg), SessionAttributes(attributes), Symmetric(symDef), Salt(salt), BindObject(boundObject)
 {
     if (BindObject != TPM_RH_NULL)
         AuthValue = BindObject.GetAuth();
@@ -82,23 +82,26 @@ bool AUTH_SESSION::CanEncrypt()
     return HasSymmetricCipher();
 }
 
-ByteVec AUTH_SESSION::GetAuthHmac(const ByteVec& parmHash, bool directionIn,
-                                  const ByteVec& nonceDec, const ByteVec& nonceEnc,
-                                  const TPM_HANDLE* authHandle)
+ByteVec AUTH_SESSION::GetAuthHmac(const ByteVec &parmHash, bool directionIn,
+                                  const ByteVec &nonceDec, const ByteVec &nonceEnc,
+                                  const TPM_HANDLE *authHandle)
 {
     _ASSERT(SessionInitted);
 
-    // Special case: If this is a policy session and the session includes PolicyPassword the 
-    // TPM expects and assumes that the HMAC field will have the plaintext entity field as in 
+    // Special case: If this is a policy session and the session includes PolicyPassword the
+    // TPM expects and assumes that the HMAC field will have the plaintext entity field as in
     // a PWAP session (the related PolicyAuthValue demands an HMAC as usual).
     if (NeedsPassword)
         return AuthValue;
 
     ByteVec nonceNewer, nonceOlder;
-    if (directionIn) {
+    if (directionIn)
+    {
         nonceNewer = NonceCaller;
         nonceOlder = NonceTpm;
-    } else {
+    }
+    else
+    {
         nonceNewer = NonceTpm;
         nonceOlder = NonceCaller;
     }
@@ -118,14 +121,13 @@ ByteVec AUTH_SESSION::GetAuthHmac(const ByteVec& parmHash, bool directionIn,
 
     auto hmacKey = Helpers::Concatenate(SessionKey, auth);
 
-    ByteVec bufToHmac = Helpers::Concatenate(vector<ByteVec> {
+    ByteVec bufToHmac = Helpers::Concatenate(vector<ByteVec>{
         parmHash,
         nonceNewer,
         nonceOlder,
         nonceDec,
         nonceEnc,
-        sessionAttrs 
-    });
+        sessionAttrs});
     return Crypto::HMAC(HashAlg, hmacKey, bufToHmac);
 }
 
@@ -133,7 +135,10 @@ void AUTH_SESSION::CalcSessionKey()
 {
     _ASSERT(SessionKey.empty());
 
-    // Compute Handle.Auth in accordance with Part 1, 19.6.8.
+    // Compute Handle.Auth in accordance with Part 1, §19.6.8.
+    // sessionKey = KDFa(sessionAlg, authValue || salt, "ATH", nonceTPM, nonceCaller, hashLen × 8)
+    // The size is always hashLen(sessionAlg) × 8 -- NOT capped by symmetric.keyBits.
+    // The parameter-encryption key is derived separately via KDFa("CFB") in ParamXcrypt().
     if (Salt.empty() && BindObject == TPM_RH_NULL)
         return;
 
@@ -144,15 +149,17 @@ void AUTH_SESSION::CalcSessionKey()
                               Crypto::HashLength(HashAlg) * 8);
 }
 
-ByteVec AUTH_SESSION::ParamXcrypt(ByteVec& parm, bool request)
+ByteVec AUTH_SESSION::ParamXcrypt(ByteVec &parm, bool request, const ByteVec &entityAuth)
 {
     ByteVec nonceNewer, nonceOlder;
 
-    if (request) {
+    if (request)
+    {
         nonceNewer = NonceCaller;
         nonceOlder = NonceTpm;
     }
-    else {
+    else
+    {
         nonceNewer = NonceTpm;
         nonceOlder = NonceCaller;
     }
@@ -163,14 +170,44 @@ ByteVec AUTH_SESSION::ParamXcrypt(ByteVec& parm, bool request)
         throw domain_error("Only 128- or 256-bit AES in CFB mode is supported");
     }
 
-    const int numKdfBits = 256;
+    // Per TCG Part 1 §21.3: bits = keyBits + AES-block-size(128).
+    // For AES-128: 256 (correct). For AES-256: 384 (would have been wrong with a hardcoded 256).
+    const int numKdfBits = Symmetric.keyBits + 128;
 
     size_t keySize = Symmetric.keyBits / 8;
-    ByteVec keyInfo = Crypto::KDFa(HashAlg, SessionKey, "CFB", nonceNewer, nonceOlder, numKdfBits);
+    // Per TCG Part 1 §21.3, the KDFa key for parameter encryption is sessionKey || entityAuthValue.
+    // For an unbound session with no entity auth this is just SessionKey.
+    ByteVec cfbKey = Helpers::Concatenate(SessionKey, entityAuth);
+    ByteVec keyInfo = Crypto::KDFa(HashAlg, cfbKey, "CFB", nonceNewer, nonceOlder, numKdfBits);
     ByteVec key(keyInfo.begin(), keyInfo.begin() + keySize);
     ByteVec iv(keyInfo.begin() + keySize, keyInfo.end());
 
-    return Crypto::CFBXcrypt(request, TPM_ALG_ID::AES, key, iv, parm);
+    // ---- DIAG ----
+    auto printHex = [](const char *label, const ByteVec &v)
+    {
+        fprintf(stderr, "[DIAG][ParamXcrypt] %s (%zu): ", label, v.size());
+        for (auto b : v)
+            fprintf(stderr, "%02X ", b);
+        fprintf(stderr, "\n");
+    };
+    fprintf(stderr, "[DIAG][ParamXcrypt] direction: %s\n", request ? "encrypt(host->TPM)" : "decrypt(TPM->host)");
+    printHex("SessionKey", SessionKey);
+    printHex("entityAuth ", entityAuth);
+    printHex("cfbKey     ", cfbKey);
+    printHex("NonceCaller", NonceCaller);
+    printHex("NonceTpm   ", NonceTpm);
+    printHex("key        ", key);
+    printHex("iv         ", iv);
+    printHex("plaintext  ", parm);
+    // ---- END DIAG ----
+
+    ByteVec result = Crypto::CFBXcrypt(request, TPM_ALG_ID::AES, key, iv, parm);
+
+    // ---- DIAG ----
+    printHex("ciphertext ", result);
+    // ---- END DIAG ----
+
+    return result;
 }
 
 _TPMCPP_END

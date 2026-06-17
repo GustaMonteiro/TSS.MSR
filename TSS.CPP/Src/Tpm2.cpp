@@ -22,7 +22,7 @@ TPM_RC Tpm2::ResponseCodeFromTpmError(TPM_RC responseCode)
     return (TPM_RC)((UINT32)responseCode & (IsFmt1(responseCode) ? 0xBFU : 0x97FU));
 }
 
-Tpm2::Tpm2(class TpmDevice& _device) : device(&_device), Async(*this)
+Tpm2::Tpm2(class TpmDevice &_device) : device(&_device), Async(*this)
 {
     Init();
 }
@@ -63,9 +63,10 @@ void Tpm2::RollNonces()
     }
 }
 
-void Tpm2::_SetRhAuthValue(TPM_HANDLE& h) const
+void Tpm2::_SetRhAuthValue(TPM_HANDLE &h) const
 {
-    switch (h.handle) {
+    switch (h.handle)
+    {
     case TPM_RH::OWNER:
         h.SetAuth(_AdminOwner.GetAuth());
         break;
@@ -81,7 +82,7 @@ void Tpm2::_SetRhAuthValue(TPM_HANDLE& h) const
     }
 }
 
-ByteVec Tpm2::GetCpHashData(TPM_CC cmdCode, const ByteVec& cmdParams) const
+ByteVec Tpm2::GetCpHashData(TPM_CC cmdCode, const ByteVec &cmdParams) const
 {
     TpmBuffer buf;
     buf.writeInt(cmdCode);
@@ -91,8 +92,8 @@ ByteVec Tpm2::GetCpHashData(TPM_CC cmdCode, const ByteVec& cmdParams) const
     return buf.trim();
 }
 
-ByteVec Tpm2::ProcessAuthSessions(TpmBuffer& cmdBuf, TPM_CC cmdCode, size_t numAuthHandles,
-                                  const ByteVec& cmdParams)
+ByteVec Tpm2::ProcessAuthSessions(TpmBuffer &cmdBuf, TPM_CC cmdCode, size_t numAuthHandles,
+                                  const ByteVec &cmdParams)
 {
     assert(numAuthHandles <= Sessions.size());
 
@@ -113,7 +114,7 @@ ByteVec Tpm2::ProcessAuthSessions(TpmBuffer& cmdBuf, TPM_CC cmdCode, size_t numA
     TPMS_AUTH_COMMAND s;
     for (size_t i = 0; i < Sessions.size(); i++)
     {
-        AUTH_SESSION& sess = *Sessions[i];
+        AUTH_SESSION &sess = *Sessions[i];
 
         if (i < InHandles.size())
             _SetRhAuthValue(InHandles[i]);
@@ -130,7 +131,7 @@ ByteVec Tpm2::ProcessAuthSessions(TpmBuffer& cmdBuf, TPM_CC cmdCode, size_t numA
         }
 
         // This is an HMAC, policy, or encrypting session.
-        TPM_HANDLE* associatedHandle = NULL;
+        TPM_HANDLE *associatedHandle = NULL;
 
         if (i < numAuthHandles)
         {
@@ -157,15 +158,15 @@ ByteVec Tpm2::ProcessAuthSessions(TpmBuffer& cmdBuf, TPM_CC cmdCode, size_t numA
     return cpHashData;
 } // Tpm2::ProcessAuthSessions()
 
-ByteVec Tpm2::GetRpHash(TPM_ALG_ID hashAlg, TpmBuffer& respBuf, TPM_CC cmdCode,
+ByteVec Tpm2::GetRpHash(TPM_ALG_ID hashAlg, TpmBuffer &respBuf, TPM_CC cmdCode,
                         size_t respParamsPos, size_t respParamsSize, bool rpReady)
 {
     constexpr size_t rpHeaderSize = 8;
-    size_t  rpHashDataPos = respParamsPos - rpHeaderSize;
+    size_t rpHashDataPos = respParamsPos - rpHeaderSize;
     if (!rpReady)
     {
         // Create a continuous data area required by rpHash
-        size_t  origCurPos = respBuf.curPos();
+        size_t origCurPos = respBuf.curPos();
         respBuf.curPos(rpHashDataPos);
         respBuf.writeInt(TPM_RC::SUCCESS);
         respBuf.writeInt(cmdCode);
@@ -174,7 +175,7 @@ ByteVec Tpm2::GetRpHash(TPM_ALG_ID hashAlg, TpmBuffer& respBuf, TPM_CC cmdCode,
     return Crypto::Hash(hashAlg, respBuf.buffer(), rpHashDataPos, rpHeaderSize + respParamsSize);
 }
 
-bool Tpm2::ProcessRespSessions(TpmBuffer& respBuf, TPM_CC cmdCode,
+bool Tpm2::ProcessRespSessions(TpmBuffer &respBuf, TPM_CC cmdCode,
                                size_t respParamsPos, size_t respParamsSize)
 {
     bool rpReady = false;
@@ -184,7 +185,7 @@ bool Tpm2::ProcessRespSessions(TpmBuffer& respBuf, TPM_CC cmdCode,
 
     for (size_t j = 0; j < Sessions.size(); j++)
     {
-        AUTH_SESSION& sess = *Sessions[j];
+        AUTH_SESSION &sess = *Sessions[j];
         authResponse.initFromTpm(respBuf);
 
         if (sess.IsPWAP())
@@ -210,6 +211,16 @@ bool Tpm2::ProcessRespSessions(TpmBuffer& respBuf, TPM_CC cmdCode,
         sess.NonceTpm = authResponse.nonce;
         sess.SessionAttributes = authResponse.sessionAttributes;
 
+        // ---- DIAG: print new NonceTPM for this session ----
+        {
+            fprintf(stderr, "[DIAG][ProcessRespSessions] cmd=0x%04X sess=0x%08X NonceTpm: ",
+                    (unsigned)cmdCode, (unsigned)sess.handle.handle);
+            for (auto b : sess.NonceTpm)
+                fprintf(stderr, "%02X ", b);
+            fprintf(stderr, "\n");
+        }
+        // ---- END DIAG ----
+
         if (sess.SessionType == TPM_SE::HMAC)
         {
             auto rpHash = GetRpHash(sess.HashAlg, respBuf, cmdCode,
@@ -228,7 +239,7 @@ bool Tpm2::ProcessRespSessions(TpmBuffer& respBuf, TPM_CC cmdCode,
 
 /// <summary>  Send a TPM command to the underlying TPM device.  TPM errors are
 /// propagated as exceptions by default </summary>
-void Tpm2::Dispatch(TPM_CC cmdCode, ReqStructure& req, RespStructure& resp)
+void Tpm2::Dispatch(TPM_CC cmdCode, ReqStructure &req, RespStructure &resp)
 {
     for (;;)
     {
@@ -241,7 +252,7 @@ void Tpm2::Dispatch(TPM_CC cmdCode, ReqStructure& req, RespStructure& resp)
     }
 }
 
-bool Tpm2::DispatchOut(TPM_CC cmdCode, ReqStructure& req)
+bool Tpm2::DispatchOut(TPM_CC cmdCode, ReqStructure &req)
 {
     if (PendingCommand != 0)
         throw runtime_error("Pending async command must be completed before issuing the next command.");
@@ -256,14 +267,14 @@ bool Tpm2::DispatchOut(TPM_CC cmdCode, ReqStructure& req)
 
     // Standard TPM command header {tag, length, commandCode}
     cmdBuf.writeShort(SessTag);
-    cmdBuf.writeInt(0);        // to be filled in later
+    cmdBuf.writeInt(0); // to be filled in later
     cmdBuf.writeInt(cmdCode);
-    
+
     // Handles
     InHandles = req.getHandles();
     for (auto h : InHandles)
         h.toTpm(cmdBuf);
-        
+
     // Marshal command params (without handles) to paramBuf
     TpmBuffer paramBuf;
     req.toTpm(paramBuf);
@@ -326,6 +337,31 @@ bool Tpm2::DispatchOut(TPM_CC cmdCode, ReqStructure& req)
         throw runtime_error("No TPM device. Use _SetDevice() or the constructor that takes a TpmDevice*");
 
     LastCommandBuf = cmdBuf.trim();
+
+    // ---- DIAG: print full command buffer ----
+    {
+        TPM_CC cc = (TPM_CC)0;
+        if (LastCommandBuf.size() >= 10)
+        {
+            uint32_t code = ((uint32_t)LastCommandBuf[6] << 24) | ((uint32_t)LastCommandBuf[7] << 16) |
+                            ((uint32_t)LastCommandBuf[8] << 8) | (uint32_t)LastCommandBuf[9];
+            cc = (TPM_CC)code;
+        }
+        // Only dump NV_Write (0x137)
+        if ((uint32_t)cc == 0x137)
+        {
+            fprintf(stderr, "[DIAG][DispatchOut] NV_Write cmd (%zu bytes):\n  ", LastCommandBuf.size());
+            for (size_t i = 0; i < LastCommandBuf.size(); ++i)
+            {
+                fprintf(stderr, "%02X ", LastCommandBuf[i]);
+                if ((i + 1) % 16 == 0)
+                    fprintf(stderr, "\n  ");
+            }
+            fprintf(stderr, "\n");
+        }
+    }
+    // ---- END DIAG ----
+
     device->DispatchCommand(LastCommandBuf);
 
     UpdateRequestHandles(cmdCode, req);
@@ -334,8 +370,7 @@ bool Tpm2::DispatchOut(TPM_CC cmdCode, ReqStructure& req)
     return true;
 } // Tpm2::DispatchOut()
 
-
-bool Tpm2::DispatchIn(TPM_CC cmdCode, RespStructure& resp)
+bool Tpm2::DispatchIn(TPM_CC cmdCode, RespStructure &resp)
 {
     if (PendingCommand == 0)
         throw runtime_error("Async command completion with no outstanding command");
@@ -364,7 +399,7 @@ bool Tpm2::DispatchIn(TPM_CC cmdCode, RespStructure& resp)
 
     size_t actRespSize = respBuf.size();
     if (respSize != actRespSize)
-        throw runtime_error("Inconsistent TPM response buffer: " + to_string(respSize) + 
+        throw runtime_error("Inconsistent TPM response buffer: " + to_string(respSize) +
                             " B reported, " + to_string(actRespSize) + " B received");
 
     if (respCode == TPM_RC::RETRY)
@@ -395,8 +430,7 @@ bool Tpm2::DispatchIn(TPM_CC cmdCode, RespStructure& resp)
             if (LastResponseCode != ExpectedError)
             {
                 // There was a specifically expected error, but we've got a different one
-                errMsg = "TPM returned {" + EnumToStr(LastResponseCode)+ "} instead of expected {" 
-                       + EnumToStr(ExpectedError) + "} from" + EnumToStr(cmdCode) + "()";
+                errMsg = "TPM returned {" + EnumToStr(LastResponseCode) + "} instead of expected {" + EnumToStr(ExpectedError) + "} from" + EnumToStr(cmdCode) + "()";
             }
         }
         else
@@ -438,8 +472,8 @@ bool Tpm2::DispatchIn(TPM_CC cmdCode, RespStructure& resp)
     }
 
     bool rpReady = false;
-    size_t  respParamsPos = 0,
-            respParamsSize = 0;
+    size_t respParamsPos = 0,
+           respParamsSize = 0;
 
     // If there are no sessions then response parameters take up the remaining part
     // of the response buffer. Otherwise the response parameters area is preceded with
@@ -471,7 +505,7 @@ bool Tpm2::DispatchIn(TPM_CC cmdCode, RespStructure& resp)
     if (respBuf.curPos() != respParamsPos + respParamsSize)
         throw runtime_error("Bad response parameters area");
 
-    // If there is a returned handle get a pointer to it. It is always the 
+    // If there is a returned handle get a pointer to it. It is always the
     // first element in the structure.
     UpdateRespHandle(cmdCode, resp);
 
@@ -479,13 +513,13 @@ bool Tpm2::DispatchIn(TPM_CC cmdCode, RespStructure& resp)
     return true;
 } // Tpm2::DispatchIn()
 
-void Tpm2::UpdateRequestHandles(TPM_CC cc, ReqStructure& req)
+void Tpm2::UpdateRequestHandles(TPM_CC cc, ReqStructure &req)
 {
     // This function is called with the plaintext input parameters. TSS.C++ tries
     // to keep the handle authValue and name correct, but the values are not applied
     // to the handle unless the operation succeeds. So mostly this function records
     // the names and new auth-values for later processing in UpdateRespHandle().
-    
+
     // TODO: This is a bit of a mess.  the inHandles array points to handles in the
     // corresponding command input struct, rather than to the application handles.
     // The AuthVal and names are copied over, but we can't update the handles in
@@ -495,206 +529,228 @@ void Tpm2::UpdateRequestHandles(TPM_CC cc, ReqStructure& req)
 
     objectInName.clear();
 
-    switch (cc) {
-        case TPM_CC::HierarchyChangeAuth: {
-            auto& r = (TPM2_HierarchyChangeAuth_REQUEST&)req;
-            // Note - Change this so that session will work
-            r.authHandle.SetAuth(r.newAuth);
-            objectInAuth = r.newAuth;
-            return;
-        }
-        case TPM_CC::LoadExternal: {
-            auto& r = (TPM2_LoadExternal_REQUEST&)req;
-            objectInName = r.inPublic.GetName();
-            return;
-        }
-        case TPM_CC::Load: {
-            auto& r = (TPM2_Load_REQUEST&)req;
-            objectInName = r.inPublic.GetName();
-            return;
-        }
-        case TPM_CC::NV_ChangeAuth: {
-            auto& r = (TPM2_NV_ChangeAuth_REQUEST&)req;
-            r.nvIndex.SetAuth(r.newAuth);
-            // TODO: Change this so that session will work
-            objectInAuth = r.newAuth;
-            return;
-        }
-        case TPM_CC::ObjectChangeAuth: {
-            auto& r = (TPM2_ObjectChangeAuth_REQUEST&)req;
-            // The command does not change the auth value of the original object
-            objectInAuth = r.newAuth;
-            return;
-        }
-        case TPM_CC::PCR_SetAuthValue: {
-            auto& r = (TPM2_PCR_SetAuthValue_REQUEST&)req;
-            objectInAuth = r.auth;
-            return;
-        }
-        case TPM_CC::EvictControl: {
-            auto& r = (TPM2_EvictControl_REQUEST&)req;
-            objectInAuth = r.objectHandle.GetAuth();
-            if (r.objectHandle.GetHandleType() != TPM_HT::PERSISTENT)
-                objectInName = r.objectHandle.GetName();
-            return;
-        }
-        case TPM_CC::Clear: {
-            auto& r = (TPM2_Clear_REQUEST&)req;
-            const_cast<TPM2_Clear_REQUEST&>(r).authHandle.SetAuth(ByteVec());
-            return;
-        }
-        case TPM_CC::HashSequenceStart: {
-            auto& r = (TPM2_HashSequenceStart_REQUEST&)req;
-            objectInAuth = r.auth;
-            return;
-        }
+    switch (cc)
+    {
+    case TPM_CC::HierarchyChangeAuth:
+    {
+        auto &r = (TPM2_HierarchyChangeAuth_REQUEST &)req;
+        // Note - Change this so that session will work
+        r.authHandle.SetAuth(r.newAuth);
+        objectInAuth = r.newAuth;
+        return;
+    }
+    case TPM_CC::LoadExternal:
+    {
+        auto &r = (TPM2_LoadExternal_REQUEST &)req;
+        objectInName = r.inPublic.GetName();
+        return;
+    }
+    case TPM_CC::Load:
+    {
+        auto &r = (TPM2_Load_REQUEST &)req;
+        objectInName = r.inPublic.GetName();
+        return;
+    }
+    case TPM_CC::NV_ChangeAuth:
+    {
+        auto &r = (TPM2_NV_ChangeAuth_REQUEST &)req;
+        r.nvIndex.SetAuth(r.newAuth);
+        // TODO: Change this so that session will work
+        objectInAuth = r.newAuth;
+        return;
+    }
+    case TPM_CC::ObjectChangeAuth:
+    {
+        auto &r = (TPM2_ObjectChangeAuth_REQUEST &)req;
+        // The command does not change the auth value of the original object
+        objectInAuth = r.newAuth;
+        return;
+    }
+    case TPM_CC::PCR_SetAuthValue:
+    {
+        auto &r = (TPM2_PCR_SetAuthValue_REQUEST &)req;
+        objectInAuth = r.auth;
+        return;
+    }
+    case TPM_CC::EvictControl:
+    {
+        auto &r = (TPM2_EvictControl_REQUEST &)req;
+        objectInAuth = r.objectHandle.GetAuth();
+        if (r.objectHandle.GetHandleType() != TPM_HT::PERSISTENT)
+            objectInName = r.objectHandle.GetName();
+        return;
+    }
+    case TPM_CC::Clear:
+    {
+        auto &r = (TPM2_Clear_REQUEST &)req;
+        const_cast<TPM2_Clear_REQUEST &>(r).authHandle.SetAuth(ByteVec());
+        return;
+    }
+    case TPM_CC::HashSequenceStart:
+    {
+        auto &r = (TPM2_HashSequenceStart_REQUEST &)req;
+        objectInAuth = r.auth;
+        return;
+    }
 
-        case TPM_CC::Startup:
-            return;
+    case TPM_CC::Startup:
+        return;
 
-        case TPM_CC::ContextSave:
-            return;
+    case TPM_CC::ContextSave:
+        return;
 
-        case TPM_CC::ContextLoad:
-            return;
+    case TPM_CC::ContextLoad:
+        return;
 
-        default:
-            return;
+    default:
+        return;
     }
 } // Tpm2::UpdateRequestHandles()
 
 void Tpm2::CompleteUpdateRequestHandles(TPM_CC cc)
 {
-    switch (cc) {
-        case TPM_CC::HierarchyChangeAuth: {
-            switch ((TPM_RH) InHandles[0].handle) {
-                case TPM_RH::OWNER:
-                    _AdminOwner.SetAuth(objectInAuth);
-                    break;
+    switch (cc)
+    {
+    case TPM_CC::HierarchyChangeAuth:
+    {
+        switch ((TPM_RH)InHandles[0].handle)
+        {
+        case TPM_RH::OWNER:
+            _AdminOwner.SetAuth(objectInAuth);
+            break;
 
-                case TPM_RH::ENDORSEMENT:
-                    _AdminEndorsement.SetAuth(objectInAuth);
-                    break;
+        case TPM_RH::ENDORSEMENT:
+            _AdminEndorsement.SetAuth(objectInAuth);
+            break;
 
-                case TPM_RH::PLATFORM:
-                    _AdminPlatform.SetAuth(objectInAuth);
-                    break;
+        case TPM_RH::PLATFORM:
+            _AdminPlatform.SetAuth(objectInAuth);
+            break;
 
-                case TPM_RH::LOCKOUT:
-                    _AdminLockout.SetAuth(objectInAuth);
-                    break;
-            }
-
-            // TODO: Can't update inHandle[0] because it's a pointer to a value-copy.
-            InHandles[0].SetAuth(objectInAuth);
-            return;
+        case TPM_RH::LOCKOUT:
+            _AdminLockout.SetAuth(objectInAuth);
+            break;
         }
 
-        case TPM_CC::NV_ChangeAuth: {
-            // TODO: Does not work because we make a value copy of the 
-            //       input handle in the command dispatcher.
-            InHandles[0].SetAuth(objectInAuth);
-            return;
-        }
+        // TODO: Can't update inHandle[0] because it's a pointer to a value-copy.
+        InHandles[0].SetAuth(objectInAuth);
+        return;
+    }
 
-        case TPM_CC::ObjectChangeAuth: {
-            // TODO: Does not work.
-            // TODO: Maintain a map from digests of TpmPrivate to the new auth value
-            //       and use it in Load() postprocessing
-            return;
-        }
+    case TPM_CC::NV_ChangeAuth:
+    {
+        // TODO: Does not work because we make a value copy of the
+        //       input handle in the command dispatcher.
+        InHandles[0].SetAuth(objectInAuth);
+        return;
+    }
 
-        case TPM_CC::PCR_SetAuthValue: {
-            // TODO: Does not work.
-            InHandles[0].SetAuth(objectInAuth);
-            return;
-        }
+    case TPM_CC::ObjectChangeAuth:
+    {
+        // TODO: Does not work.
+        // TODO: Maintain a map from digests of TpmPrivate to the new auth value
+        //       and use it in Load() postprocessing
+        return;
+    }
 
-        case TPM_CC::EvictControl: {
-            // TODO: Does not work.
-            // auto r0 = dynamic_cast<EvictControlResponse*>(response);
-            if (InHandles[1].GetHandleType() != TPM_HT::PERSISTENT)
-            {
-                InHandles[1].SetAuth(objectInAuth);
-                InHandles[1].SetName(objectInName);
-            }
-            return;
-        }
+    case TPM_CC::PCR_SetAuthValue:
+    {
+        // TODO: Does not work.
+        InHandles[0].SetAuth(objectInAuth);
+        return;
+    }
 
-        case TPM_CC::Clear: {
-            ByteVec NullVec;
-            _AdminLockout.SetAuth(NullVec);
-            _AdminOwner.SetAuth(NullVec);
-            _AdminEndorsement.SetAuth(NullVec);
-            return;
+    case TPM_CC::EvictControl:
+    {
+        // TODO: Does not work.
+        // auto r0 = dynamic_cast<EvictControlResponse*>(response);
+        if (InHandles[1].GetHandleType() != TPM_HT::PERSISTENT)
+        {
+            InHandles[1].SetAuth(objectInAuth);
+            InHandles[1].SetName(objectInName);
         }
+        return;
+    }
 
+    case TPM_CC::Clear:
+    {
+        ByteVec NullVec;
+        _AdminLockout.SetAuth(NullVec);
+        _AdminOwner.SetAuth(NullVec);
+        _AdminEndorsement.SetAuth(NullVec);
+        return;
+    }
     }
 } // Tpm2::CompleteUpdateRequestHandles
 
-void Tpm2::UpdateRespHandle(TPM_CC cc, RespStructure& resp)
+void Tpm2::UpdateRespHandle(TPM_CC cc, RespStructure &resp)
 {
     // This function is called if a command succeeds. We apply the name and
     // auth-value calculated earlier
 
     // TODO: Test scenario coverage of this is low.
 
-    switch (cc) {
-        case TPM_CC::Load: {
-            auto& r = (LoadResponse&)resp;
-            assert(r.name == objectInName);
-            r.handle.SetName(r.name);
-            return;
-        }
+    switch (cc)
+    {
+    case TPM_CC::Load:
+    {
+        auto &r = (LoadResponse &)resp;
+        assert(r.name == objectInName);
+        r.handle.SetName(r.name);
+        return;
+    }
 
-        case TPM_CC::CreatePrimary: {
-            auto& r = (CreatePrimaryResponse&)resp;
-            assert(r.name == r.outPublic.GetName());
-            r.handle.SetName(r.name);
-            return;
-        }
+    case TPM_CC::CreatePrimary:
+    {
+        auto &r = (CreatePrimaryResponse &)resp;
+        assert(r.name == r.outPublic.GetName());
+        r.handle.SetName(r.name);
+        return;
+    }
 
-        case TPM_CC::LoadExternal: {
-            auto& r = (LoadExternalResponse&)resp;
-            assert (r.name == objectInName);
-            r.handle.SetName(r.name);
-            return;
-        }
+    case TPM_CC::LoadExternal:
+    {
+        auto &r = (LoadExternalResponse &)resp;
+        assert(r.name == objectInName);
+        r.handle.SetName(r.name);
+        return;
+    }
 
-        case TPM_CC::HashSequenceStart: {
-            auto& r = (HashSequenceStartResponse&)resp;
-            r.handle.SetAuth(objectInAuth);
-            return;
-        }
+    case TPM_CC::HashSequenceStart:
+    {
+        auto &r = (HashSequenceStartResponse &)resp;
+        r.handle.SetAuth(objectInAuth);
+        return;
+    }
 
-        case TPM_CC::Startup:
-            return;
+    case TPM_CC::Startup:
+        return;
 
-        case TPM_CC::ContextSave:
-            return;
+    case TPM_CC::ContextSave:
+        return;
 
-        case TPM_CC::ContextLoad:
-            return;
+    case TPM_CC::ContextLoad:
+        return;
 
-        default:
-            return;
+    default:
+        return;
     }
 } // Tpm2::UpdateRespHandle()
 
-Tpm2& Tpm2::_Sessions(AUTH_SESSION& h)
+Tpm2 &Tpm2::_Sessions(AUTH_SESSION &h)
 {
     Sessions.push_back(&h);
     return *this;
 }
 
-Tpm2& Tpm2::_Sessions(AUTH_SESSION& h1, AUTH_SESSION& h2)
+Tpm2 &Tpm2::_Sessions(AUTH_SESSION &h1, AUTH_SESSION &h2)
 {
     Sessions.push_back(&h1);
     Sessions.push_back(&h2);
     return *this;
 }
 
-Tpm2& Tpm2::_Sessions(AUTH_SESSION& h1, AUTH_SESSION& h2, AUTH_SESSION& h3)
+Tpm2 &Tpm2::_Sessions(AUTH_SESSION &h1, AUTH_SESSION &h2, AUTH_SESSION &h3)
 {
     Sessions.push_back(&h1);
     Sessions.push_back(&h2);
@@ -702,7 +758,7 @@ Tpm2& Tpm2::_Sessions(AUTH_SESSION& h1, AUTH_SESSION& h2, AUTH_SESSION& h3)
     return *this;
 }
 
-Tpm2& Tpm2::_Sessions(const vector<AUTH_SESSION*>& sessions)
+Tpm2 &Tpm2::_Sessions(const vector<AUTH_SESSION *> &sessions)
 {
     Sessions.assign(sessions.begin(), sessions.end());
     return *this;
@@ -739,18 +795,28 @@ void Tpm2::PrepareParmEncryptionSessions()
     }
 }
 
-void Tpm2::DoParmEncryption(const CmdStructure& cmd, TpmBuffer& paramBuf, size_t startPos, bool request)
+void Tpm2::DoParmEncryption(const CmdStructure &cmd, TpmBuffer &paramBuf, size_t startPos, bool request)
 {
     AUTH_SESSION *xcryptSess = NULL;
-    if (request) {
+    if (request)
+    {
         if (!DecSession)
+        {
+            fprintf(stderr, "[DIAG][DoParmEncryption] request=true but DecSession=NULL, skipping\n");
             return;
+        }
         xcryptSess = DecSession;
     }
     else if (!EncSession)
+    {
+        fprintf(stderr, "[DIAG][DoParmEncryption] request=false but EncSession=NULL, skipping\n");
         return;
+    }
     else
         xcryptSess = EncSession;
+
+    fprintf(stderr, "[DIAG][DoParmEncryption] request=%s, xcryptSess=0x%p\n",
+            request ? "true" : "false", (void *)xcryptSess);
 
     auto sei = cmd.sessEncInfo();
     assert(sei.sizeLen != 0 && sei.valLen != 0);
@@ -764,14 +830,33 @@ void Tpm2::DoParmEncryption(const CmdStructure& cmd, TpmBuffer& paramBuf, size_t
     ByteVec toXcrypt = paramBuf.readByteBuf(arrSize * sei.valLen);
 
     // Xcrypt it
-    ByteVec res = xcryptSess->ParamXcrypt(toXcrypt, request);
-    
+    // Per TCG Part 1 §21.3, the KDFa key is sessionKey || entityAuthValue.
+    // The entity being authorized is InHandles[0] (the first auth handle).
+    ByteVec entityAuth;
+    if (!InHandles.empty())
+    {
+        _SetRhAuthValue(InHandles[0]);
+        entityAuth = Helpers::TrimTrailingZeros(InHandles[0].GetAuth());
+    }
+    fprintf(stderr, "[DIAG][DoParmEncryption] entityAuth (%zu): ", entityAuth.size());
+    for (auto b : entityAuth)
+        fprintf(stderr, "%02X ", b);
+    fprintf(stderr, "\n");
+    ByteVec res = xcryptSess->ParamXcrypt(toXcrypt, request, entityAuth);
+
     // And copy it back into the buffer
     paramBuf.curPos(arrPos);
     paramBuf.writeByteBuf(res);
 
     paramBuf.curPos(origCurPos);
-    EncSession = DecSession = NULL;
+
+    // Only null the pointer that was actually used.
+    // Nulling both when only one was used would prevent response decryption
+    // for commands that need both encrypt and decrypt simultaneously.
+    if (request)
+        DecSession = NULL;
+    else
+        EncSession = NULL;
 } // Tpm2::DoParmEncryption()
 
 TPMT_HA Tpm2::_GetAuditHash() const
@@ -782,11 +867,12 @@ TPMT_HA Tpm2::_GetAuditHash() const
     return CommandAuditHash;
 }
 
-void Tpm2::DebugPrint(const string& _message)
+void Tpm2::DebugPrint(const string &_message)
 {
-    WCHAR    str[1024];
+    WCHAR str[1024];
 
-    if (_message.length() < 1023) {
+    if (_message.length() < 1023)
+    {
         OutputDebugString(L"************** -- TPM Exception: ");
         MultiByteToWideChar(0, 0, _message.c_str(), (int)_message.length() + 1, str, 1024);
         OutputDebugString(str);
